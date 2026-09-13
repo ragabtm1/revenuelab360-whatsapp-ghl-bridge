@@ -125,8 +125,9 @@ webRouter.get("/", requireAuth, async (req, res) => {
           <form class="inline" id="sendForm">
             <input id="to" placeholder="Recipient number, e.g. 15551234567" />
             <input id="text" placeholder="Message text" />
-            <button type="submit">Send</button>
+            <button type="submit" id="sendBtn">Send</button>
           </form>
+          <div id="sendFeedback" style="margin-top:10px;font-size:13px"></div>
         </div>
 
         <div class="card">
@@ -170,15 +171,45 @@ webRouter.get("/", requireAuth, async (req, res) => {
 
         document.getElementById('sendForm').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const to = document.getElementById('to').value;
-          const text = document.getElementById('text').value;
-          await fetch('/api/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ to, text }),
-          });
-          document.getElementById('text').value = '';
-          refresh();
+          const to = document.getElementById('to').value.trim();
+          const text = document.getElementById('text').value.trim();
+          const feedback = document.getElementById('sendFeedback');
+          const btn = document.getElementById('sendBtn');
+
+          if (!to || !text) {
+            feedback.style.color = '#991b1b';
+            feedback.textContent = 'Enter both a recipient number and a message.';
+            return;
+          }
+
+          btn.disabled = true;
+          btn.textContent = 'Sending…';
+          feedback.textContent = '';
+
+          try {
+            const r = await fetch('/api/send', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ to, text }),
+            });
+            const data = await r.json().catch(() => ({}));
+
+            if (r.ok) {
+              feedback.style.color = '#166534';
+              feedback.textContent = 'Sent.';
+              document.getElementById('text').value = '';
+              refresh();
+            } else {
+              feedback.style.color = '#991b1b';
+              feedback.textContent = 'Failed to send: ' + (data.error || ('HTTP ' + r.status));
+            }
+          } catch (err) {
+            feedback.style.color = '#991b1b';
+            feedback.textContent = 'Failed to send: ' + err.message;
+          } finally {
+            btn.disabled = false;
+            btn.textContent = 'Send';
+          }
         });
 
         setInterval(refresh, 1500);
