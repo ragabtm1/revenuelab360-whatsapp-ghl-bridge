@@ -1,0 +1,336 @@
+import { Router } from "express";
+import { page } from "./layout.js";
+import {
+  countUsers,
+  createUser,
+  deleteUser,
+  findUserByEmail,
+  generateTempPassword,
+  listUsers,
+  requireAdmin,
+  requireAuth,
+  verifyPassword,
+} from "./auth.js";
+import { pool } from "./db.js";
+import { getState, sendMessage } from "./whatsapp.js";
+
+export const webRouter = Router();
+
+// --- First-run setup: only reachable while there are zero team users ---
+
+webRouter.get("/setup", async (_req, res) => {
+  if ((await countUsers()) > 0) {
+    res.redirect("/login");
+    return;
+  }
+  res.send(
+    page({
+      title: "Set up your account",
+      nav: false,
+      body: `
+        <div class="card center-card">
+          <h1>Create the first admin account</h1>
+          <div class="sub">This is the only time this setup page is available.</div>
+          <form class="inline" method="POST" action="/setup" style="flex-direction:column">
+            <input type="email" name="email" placeholder="Email" required />
+            <input type="password" name="password" placeholder="Password" minlength="8" required />
+            <button type="submit">Create admin account</button>
+          </form>
+        </div>
+      `,
+    })
+  );
+});
+
+webRouter.post("/setup", async (req, res) => {
+  if ((await countUsers()) > 0) {
+    res.redirect("/login");
+    return;
+  }
+  const { email, password } = req.body ?? {};
+  if (!email || !password) {
+    res.status(400).send("Email and password are required.");
+    return;
+  }
+  const user = await createUser(email, password, "admin");
+  (req as any).session.userId = user.id;
+  (req as any).session.role = user.role;
+  res.redirect("/");
+});
+
+// --- Login / logout ---
+
+webRouter.get("/login", async (req, res) => {
+  if ((await countUsers()) === 0) {
+    res.redirect("/setup");
+    return;
+  }
+  const error = req.query.error ? "Invalid email or password." : null;
+  res.send(
+    page({
+      title: "Log in",
+      nav: false,
+      body: `
+        <div class="card center-card">
+          <h1>Log in</h1>
+          ${error ? `<div class="error">${error}</div>` : ""}
+          <form class="inline" method="POST" action="/login" style="flex-direction:column">
+            <input type="email" name="email" placeholder="Email" required />
+            <input type="password" name="password" placeholder="Password" required />
+            <button type="submit">Log in</button>
+          </form>
+        </div>
+      `,
+    })
+  );
+});
+
+webRouter.post("/login", async (req, res) => {
+  const { email, password } = req.body ?? {};
+  const user = email ? await findUserByEmail(email) : null;
+  if (!user || !(await verifyPassword(password ?? "", user.password_hash))) {
+    res.redirect("/login?error=1");
+    return;
+  }
+  (req as any).session.userId = user.id;
+  (req as any).session.role = user.role;
+  res.redirect("/");
+});
+
+webRouter.get("/logout", (req, res) => {
+  (req as any).session = null;
+  res.redirect("/login");
+});
+
+// --- Dashboard (pairing status, test send, message log) ---
+
+webRouter.get("/", requireAuth, async (req, res) => {
+  const role = (req as any).session.role;
+  res.send(
+    page({
+      title: "Dashboard",
+      role,
+      body: `
+        <h1>Dashboard</h1>
+        <div class="sub">Connection status and message activity for your linked number.</div>
+
+        <div class="card">
+          <div>Status: <span id="status" class="status starting">starting</span></div>
+          <img id="qr" class="qr" style="display:none" />
+          <div id="connectedInfo" style="display:none">Connected as <b id="connectedNumber"></b></div>
+        </div>
+
+        <div class="card">
+          <div><b>Send a test message</b></div>
+          <form class="inline" id="sendForm">
+            <input id="to" placeholder="Recipient number, e.g. 15551234567" />
+            <input id="text" placeholder="Message text" />
+            <button type="submit">Send</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div><b>Message log</b></div>
+          <div id="messages"></div>
+        </div>
+
+        <script>
+        async function refresh() {
+          const r = await fetch('/api/status');
+          const s = await r.json();
+
+          const statusEl = document.getElementById('status');
+          statusEl.textContent = s.status;
+          statusEl.className = 'status ' + s.status;
+
+          const qrEl = document.getElementById('qr');
+          if (s.qrDataUrl) {
+            qrEl.src = s.qrDataUrl;
+            qrEl.style.display = 'block';
+          } else {
+            qrEl.style.display = 'none';
+          }
+
+          const connectedInfo = document.getElementById('connectedInfo');
+          if (s.connectedNumber) {
+            connectedInfo.style.display = 'block';
+            document.getElementById('connectedNumber').textContent = s.connectedNumber;
+          } else {
+            connectedInfo.style.display = 'none';
+          }
+
+          const msgs = document.getElementById('messages');
+          msgs.innerHTML = s.messages.map(m => \`
+            <div class="msg \${m.direction}">
+              \${m.text}
+              <div class="meta">\${m.direction === 'in' ? 'from ' + m.from : 'to ' + m.from} · \${new Date(m.timestamp).toLocaleTimeString()}</div>
+            </div>
+          \`).join('');
+        }
+
+        document.getElementById('sendForm').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const to = document.getElementById('to').value;
+          const text = document.getElementById('text').value;
+          await fetch('/api/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ to, text }),
+          });
+          document.getElementById('text').value = '';
+          refresh();
+        });
+
+        setInterval(refresh, 1500);
+        refresh();
+        </script>
+      `,
+    })
+  );
+});
+
+webRouter.get("/api/status", requireAuth, (_req, res) => {
+  res.json(getState());
+});
+
+webRouter.post("/api/send", requireAuth, async (req, res) => {
+  const { to, text } = req.body ?? {};
+  if (!to || !text) {
+    res.status(400).json({ error: "to and text are required" });
+    return;
+  }
+  try {
+    await sendMessage(to, text);
+    res.json({ ok: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- Sub-accounts (connect / view installed accounts) ---
+
+webRouter.get("/accounts", requireAuth, async (req, res) => {
+  const role = (req as any).session.role;
+  const result = await pool.query(
+    "SELECT location_id, created_at, expires_at FROM installations ORDER BY created_at DESC"
+  );
+  const rows = result.rows
+    .map(
+      (r) => `
+        <tr>
+          <td><code class="token">${r.location_id}</code></td>
+          <td>${new Date(r.created_at).toLocaleString()}</td>
+          <td>${r.expires_at ? new Date(r.expires_at).toLocaleString() : "—"}</td>
+        </tr>`
+    )
+    .join("");
+
+  res.send(
+    page({
+      title: "Sub-accounts",
+      role,
+      body: `
+        <h1>Sub-accounts</h1>
+        <div class="sub">Connect and manage the accounts this integration is active on.</div>
+
+        <div class="card">
+          <a href="/oauth/install"><button>+ Connect a new sub-account</button></a>
+        </div>
+
+        <div class="card">
+          <table>
+            <thead><tr><th>Account ID</th><th>Connected on</th><th>Token expires</th></tr></thead>
+            <tbody>
+              ${rows || `<tr><td colspan="3" style="color:#98a2b3">No sub-accounts connected yet.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      `,
+    })
+  );
+});
+
+// --- Team management (admin only) ---
+
+webRouter.get("/team", requireAuth, requireAdmin, async (req, res) => {
+  const users = await listUsers();
+  const created = req.query.created as string | undefined;
+  const tempPassword = req.query.pw as string | undefined;
+
+  const rows = users
+    .map(
+      (u) => `
+        <tr>
+          <td>${u.email}</td>
+          <td><span class="pill ${u.role}">${u.role}</span></td>
+          <td>${new Date(u.created_at).toLocaleDateString()}</td>
+          <td>
+            ${
+              u.id !== (req as any).session.userId
+                ? `<form method="POST" action="/team/${u.id}/delete" onsubmit="return confirm('Remove this team member?')">
+                     <button class="danger" type="submit">Remove</button>
+                   </form>`
+                : `<span style="color:#98a2b3">You</span>`
+            }
+          </td>
+        </tr>`
+    )
+    .join("");
+
+  res.send(
+    page({
+      title: "Team",
+      role: "admin",
+      body: `
+        <h1>Team</h1>
+        <div class="sub">Manage who has access to this dashboard.</div>
+
+        ${
+          created && tempPassword
+            ? `<div class="alert">Account created for <b>${created}</b>. Temporary password: <code class="token">${tempPassword}</code> — share this with them securely; they should change it after logging in.</div>`
+            : ""
+        }
+
+        <div class="card">
+          <div><b>Add a team member</b></div>
+          <form class="inline" method="POST" action="/team">
+            <input type="email" name="email" placeholder="Email" required />
+            <select name="role">
+              <option value="member">Member</option>
+              <option value="admin">Admin</option>
+            </select>
+            <button type="submit">Add</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <table>
+            <thead><tr><th>Email</th><th>Role</th><th>Added</th><th></th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      `,
+    })
+  );
+});
+
+webRouter.post("/team", requireAuth, requireAdmin, async (req, res) => {
+  const { email, role } = req.body ?? {};
+  if (!email) {
+    res.status(400).send("Email is required.");
+    return;
+  }
+  const tempPassword = generateTempPassword();
+  await createUser(email, tempPassword, role === "admin" ? "admin" : "member");
+  res.redirect(`/team?created=${encodeURIComponent(email)}&pw=${tempPassword}`);
+});
+
+webRouter.post("/team/:id/delete", requireAuth, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (id === (req as any).session.userId) {
+    res.status(400).send("You cannot remove your own account.");
+    return;
+  }
+  await deleteUser(id);
+  res.redirect("/team");
+});
