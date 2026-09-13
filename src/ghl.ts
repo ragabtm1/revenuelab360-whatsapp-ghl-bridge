@@ -201,7 +201,10 @@ export async function addInboundMessage(params: {
       Version: "2021-04-15",
     },
     body: JSON.stringify({
-      type: "WhatsApp",
+      // Confirmed empirically against the live API: "SMS" and "WhatsApp"
+      // both get rejected as CONVERSATIONS_MSG_CONVERSATION_PROVIDER_MISMATCH
+      // for this custom conversation provider — only "Custom" is accepted.
+      type: "Custom",
       conversationProviderId: params.conversationProviderId,
       locationId: params.locationId,
       contactId,
