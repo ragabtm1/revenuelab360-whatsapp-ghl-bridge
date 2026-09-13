@@ -54,7 +54,10 @@ export async function sendMessage(to: string, text: string) {
   if (!sock || state.status !== "open") {
     throw new Error("WhatsApp not connected yet");
   }
-  const jid = to.includes("@") ? to : `${to}@s.whatsapp.net`;
+  // GHL sends phone numbers in E.164 with a leading "+" (e.g. "+201091466812").
+  // A "+" in the JID's number part isn't a valid WhatsApp JID — Baileys can't
+  // resolve devices for it and the send just hangs until it times out.
+  const jid = to.includes("@") ? to : `${to.replace(/[^\d]/g, "")}@s.whatsapp.net`;
   await sock.sendMessage(jid, { text });
   await persistMessage("out", to, text);
 }
