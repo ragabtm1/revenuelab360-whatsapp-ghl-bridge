@@ -86,6 +86,20 @@ async function forwardInboundToGhl(from: string, text: string, contactName?: str
   }
 }
 
+export async function resetWhatsAppSession() {
+  try {
+    await sock?.logout();
+  } catch (err) {
+    console.error("Error logging out old WhatsApp session (continuing anyway):", err);
+  }
+  sock = null;
+  await pool.query("DELETE FROM auth_state WHERE session_id = $1", ["default"]);
+  state.status = "starting";
+  state.qrDataUrl = null;
+  state.connectedNumber = null;
+  await startWhatsApp();
+}
+
 export async function startWhatsApp() {
   const { state: authState, saveCreds } = await usePostgresAuthState("default");
 

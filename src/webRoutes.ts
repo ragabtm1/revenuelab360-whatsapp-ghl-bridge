@@ -12,7 +12,7 @@ import {
   verifyPassword,
 } from "./auth.js";
 import { disconnectLocation, listSubAccounts } from "./ghl.js";
-import { getState, sendMessage } from "./whatsapp.js";
+import { getState, resetWhatsAppSession, sendMessage } from "./whatsapp.js";
 import { deleteSetting, getSetting, setSetting } from "./db.js";
 
 const ACTIVE_LOCATION_KEY = "active_location_id";
@@ -140,6 +140,13 @@ webRouter.get("/", requireAuth, async (req, res) => {
           <div>Status: <span id="status" class="status starting">starting</span></div>
           <img id="qr" class="qr" style="display:none" />
           <div id="connectedInfo" style="display:none">Connected as <b id="connectedNumber"></b></div>
+          ${
+            role === "admin"
+              ? `<form method="POST" action="/api/reset-whatsapp" style="margin-top:14px" onsubmit="return confirm('This disconnects the current WhatsApp number and shows a fresh QR code to scan. Continue?')">
+                   <button class="secondary" type="submit">Reset connection / re-pair</button>
+                 </form>`
+              : ""
+          }
         </div>
 
         <div class="card">
@@ -270,6 +277,15 @@ webRouter.get("/", requireAuth, async (req, res) => {
 
 webRouter.get("/api/status", requireAuth, (_req, res) => {
   res.json(getState());
+});
+
+webRouter.post("/api/reset-whatsapp", requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    await resetWhatsAppSession();
+  } catch (err) {
+    console.error("Failed to reset WhatsApp session:", err);
+  }
+  res.redirect("/");
 });
 
 webRouter.post("/api/send", requireAuth, async (req, res) => {
