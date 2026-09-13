@@ -41,6 +41,7 @@ export function page(opts: {
   button { padding: 9px 16px; border: none; border-radius: 6px; background: #2563eb; color: white; cursor: pointer; font-size: 14px; font-weight: 600; }
   button.secondary { background: #eef0f3; color: #1a1f2b; }
   button.danger { background: #fee2e2; color: #991b1b; }
+  button.link-btn { background: none; color: #991b1b; padding: 0; font-size: 13px; font-weight: 500; text-decoration: underline; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #eef0f3; }
   th { color: #667085; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; }

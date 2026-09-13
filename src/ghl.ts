@@ -149,6 +149,10 @@ export async function listSubAccounts(): Promise<{
   return { agencyConnected: true, subAccounts };
 }
 
+export async function disconnectLocation(locationId: string) {
+  await pool.query("DELETE FROM installations WHERE location_id = $1", [locationId]);
+}
+
 // --- Conversations API ---------------------------------------------------
 
 export async function addInboundMessage(params: {

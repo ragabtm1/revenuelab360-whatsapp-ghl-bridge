@@ -11,9 +11,9 @@ import {
   requireAuth,
   verifyPassword,
 } from "./auth.js";
-import { listSubAccounts } from "./ghl.js";
+import { disconnectLocation, listSubAccounts } from "./ghl.js";
 import { getState, sendMessage } from "./whatsapp.js";
-import { getSetting, setSetting } from "./db.js";
+import { deleteSetting, getSetting, setSetting } from "./db.js";
 
 const ACTIVE_LOCATION_KEY = "active_location_id";
 
@@ -148,6 +148,11 @@ webRouter.get("/", requireAuth, async (req, res) => {
           ${linkError ? `<div class="error">Couldn't load sub-accounts: ${linkError}</div>` : ""}
           <div style="margin-bottom:10px">
             Currently linked to: ${activeAccount ? `<b>${activeAccount.name}</b>` : `<span style="color:#98a2b3">Not linked — messages will just echo back until you link one</span>`}
+            ${
+              activeAccount
+                ? ` &middot; <form class="inline" method="POST" action="/api/link-account/unlink" style="display:inline" onsubmit="return confirm('Unlink this sub-account? Messages will echo back until you link a new one.')"><button class="link-btn" type="submit">Unlink</button></form>`
+                : ""
+            }
           </div>
           <form class="inline" method="POST" action="/api/link-account">
             <select name="locationId" ${connectedSubAccounts.length === 0 ? "disabled" : ""}>
@@ -291,6 +296,11 @@ webRouter.post("/api/link-account", requireAuth, async (req, res) => {
   res.redirect("/");
 });
 
+webRouter.post("/api/link-account/unlink", requireAuth, async (_req, res) => {
+  await deleteSetting(ACTIVE_LOCATION_KEY);
+  res.redirect("/");
+});
+
 // --- Sub-accounts (connect / view installed accounts) ---
 
 webRouter.get("/accounts", requireAuth, async (req, res) => {
@@ -320,7 +330,9 @@ webRouter.get("/accounts", requireAuth, async (req, res) => {
           }</td>
           <td>${
             a.connected
-              ? ""
+              ? `<form method="POST" action="/api/accounts/${a.id}/disconnect" onsubmit="return confirm('Disconnect ${a.name.replace(/'/g, "\\'")}? Messages for this sub-account will stop until you reconnect it.')">
+                   <button class="danger" type="submit">Disconnect</button>
+                 </form>`
               : `<a href="/oauth/install"><button class="secondary">Connect</button></a>`
           }</td>
         </tr>`
@@ -361,6 +373,16 @@ webRouter.get("/accounts", requireAuth, async (req, res) => {
       `,
     })
   );
+});
+
+webRouter.post("/api/accounts/:locationId/disconnect", requireAuth, requireAdmin, async (req, res) => {
+  const { locationId } = req.params;
+  await disconnectLocation(locationId);
+  const activeLocationId = await getSetting(ACTIVE_LOCATION_KEY);
+  if (activeLocationId === locationId) {
+    await deleteSetting(ACTIVE_LOCATION_KEY);
+  }
+  res.redirect("/accounts");
 });
 
 // --- Team management (admin only) ---

@@ -74,3 +74,7 @@ export async function setSetting(key: string, value: string) {
     [key, value]
   );
 }
+
+export async function deleteSetting(key: string) {
+  await pool.query("DELETE FROM app_settings WHERE key = $1", [key]);
+}
