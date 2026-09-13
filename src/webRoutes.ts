@@ -142,7 +142,8 @@ webRouter.get("/", requireAuth, async (req, res) => {
           <div id="connectedInfo" style="display:none">Connected as <b id="connectedNumber"></b></div>
           ${
             role === "admin"
-              ? `<form method="POST" action="/api/reset-whatsapp" style="margin-top:14px" onsubmit="return confirm('This disconnects the current WhatsApp number and shows a fresh QR code to scan. Continue?')">
+              ? `<form method="POST" action="/api/reset-whatsapp" style="margin-top:14px">
+                   <div class="sub" style="margin-bottom:8px">This disconnects the current number and shows a fresh QR code to scan.</div>
                    <button class="secondary" type="submit">Reset connection / re-pair</button>
                  </form>`
               : ""
