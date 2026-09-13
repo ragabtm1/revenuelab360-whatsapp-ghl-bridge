@@ -41,5 +41,16 @@ export async function initSchema() {
       role TEXT NOT NULL DEFAULT 'member',
       created_at TIMESTAMPTZ DEFAULT now()
     );
+
+    -- Agency-level (Company) OAuth token — separate from per-location
+    -- installations above. Needed only to list all sub-accounts under the
+    -- agency; actual messaging still uses a location-level install.
+    CREATE TABLE IF NOT EXISTS agency_installations (
+      company_id TEXT PRIMARY KEY,
+      access_token TEXT NOT NULL,
+      refresh_token TEXT NOT NULL,
+      expires_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
   `);
 }

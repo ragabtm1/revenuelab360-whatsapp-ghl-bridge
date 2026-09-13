@@ -11,7 +11,7 @@ import {
   requireAuth,
   verifyPassword,
 } from "./auth.js";
-import { pool } from "./db.js";
+import { listSubAccounts } from "./ghl.js";
 import { getState, sendMessage } from "./whatsapp.js";
 
 export const webRouter = Router();
@@ -211,16 +211,34 @@ webRouter.post("/api/send", requireAuth, async (req, res) => {
 
 webRouter.get("/accounts", requireAuth, async (req, res) => {
   const role = (req as any).session.role;
-  const result = await pool.query(
-    "SELECT location_id, created_at, expires_at FROM installations ORDER BY created_at DESC"
-  );
-  const rows = result.rows
+  let agencyConnected = false;
+  let subAccounts: { id: string; name: string; connected: boolean }[] = [];
+  let loadError: string | null = null;
+
+  try {
+    const result = await listSubAccounts();
+    agencyConnected = result.agencyConnected;
+    subAccounts = result.subAccounts;
+  } catch (err: any) {
+    loadError = err.message;
+  }
+
+  const rows = subAccounts
     .map(
-      (r) => `
+      (a) => `
         <tr>
-          <td><code class="token">${r.location_id}</code></td>
-          <td>${new Date(r.created_at).toLocaleString()}</td>
-          <td>${r.expires_at ? new Date(r.expires_at).toLocaleString() : "—"}</td>
+          <td>${a.name}</td>
+          <td><code class="token">${a.id}</code></td>
+          <td>${
+            a.connected
+              ? `<span class="pill admin">Connected</span>`
+              : `<span class="pill member">Not connected</span>`
+          }</td>
+          <td>${
+            a.connected
+              ? ""
+              : `<a href="/oauth/install"><button class="secondary">Connect</button></a>`
+          }</td>
         </tr>`
     )
     .join("");
@@ -231,7 +249,18 @@ webRouter.get("/accounts", requireAuth, async (req, res) => {
       role,
       body: `
         <h1>Sub-accounts</h1>
-        <div class="sub">Connect and manage the accounts this integration is active on.</div>
+        <div class="sub">Every sub-account on the agency, and whether this integration is connected to it.</div>
+
+        ${
+          !agencyConnected
+            ? `<div class="alert">
+                 To list every sub-account on the agency, this app needs to be connected at the agency level once
+                 (in addition to connecting individual sub-accounts for messaging).
+                 <a href="/oauth/install">Connect the agency</a> — when prompted, choose the "all sub-accounts" / agency-wide option instead of a single sub-account.
+               </div>`
+            : ""
+        }
+        ${loadError ? `<div class="error">Couldn't load the sub-account list: ${loadError}</div>` : ""}
 
         <div class="card">
           <a href="/oauth/install"><button>+ Connect a new sub-account</button></a>
@@ -239,9 +268,9 @@ webRouter.get("/accounts", requireAuth, async (req, res) => {
 
         <div class="card">
           <table>
-            <thead><tr><th>Account ID</th><th>Connected on</th><th>Token expires</th></tr></thead>
+            <thead><tr><th>Name</th><th>Account ID</th><th>Status</th><th></th></tr></thead>
             <tbody>
-              ${rows || `<tr><td colspan="3" style="color:#98a2b3">No sub-accounts connected yet.</td></tr>`}
+              ${rows || `<tr><td colspan="4" style="color:#98a2b3">${agencyConnected ? "No sub-accounts found." : "Connect the agency above to see the full list."}</td></tr>`}
             </tbody>
           </table>
         </div>

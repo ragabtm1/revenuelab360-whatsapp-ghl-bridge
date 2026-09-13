@@ -18,6 +18,7 @@ export function getInstallUrl() {
     "conversations.write",
     "contacts.readonly",
     "contacts.write",
+    "locations.readonly",
   ].join(" ");
 
   const params = new URLSearchParams({
@@ -51,19 +52,31 @@ export async function exchangeCodeForTokens(code: string) {
   console.log("GHL token exchange response:", JSON.stringify(json));
 
   const locationId = json.locationId ?? json.location_id;
-  if (!locationId) {
+  const companyId = json.companyId ?? json.company_id;
+
+  if (locationId) {
+    await pool.query(
+      `INSERT INTO installations (location_id, access_token, refresh_token, expires_at)
+       VALUES ($1, $2, $3, now() + ($4 || ' seconds')::interval)
+       ON CONFLICT (location_id) DO UPDATE
+         SET access_token = $2, refresh_token = $3, expires_at = now() + ($4 || ' seconds')::interval`,
+      [locationId, json.access_token, json.refresh_token, json.expires_in]
+    );
+  } else if (companyId) {
+    // Agency-level (Company) install — no single location, but this token
+    // is what lets us list all sub-accounts under the agency.
+    await pool.query(
+      `INSERT INTO agency_installations (company_id, access_token, refresh_token, expires_at)
+       VALUES ($1, $2, $3, now() + ($4 || ' seconds')::interval)
+       ON CONFLICT (company_id) DO UPDATE
+         SET access_token = $2, refresh_token = $3, expires_at = now() + ($4 || ' seconds')::interval`,
+      [companyId, json.access_token, json.refresh_token, json.expires_in]
+    );
+  } else {
     throw new Error(
-      `GHL token response had no locationId (userType=${json.userType}, companyId=${json.companyId}). Full response logged above.`
+      `GHL token response had neither locationId nor companyId. Full response logged above.`
     );
   }
-
-  await pool.query(
-    `INSERT INTO installations (location_id, access_token, refresh_token, expires_at)
-     VALUES ($1, $2, $3, now() + ($4 || ' seconds')::interval)
-     ON CONFLICT (location_id) DO UPDATE
-       SET access_token = $2, refresh_token = $3, expires_at = now() + ($4 || ' seconds')::interval`,
-    [locationId, json.access_token, json.refresh_token, json.expires_in]
-  );
 
   return json;
 }
@@ -75,6 +88,62 @@ async function getAccessToken(locationId: string) {
   );
   if (res.rowCount === 0) throw new Error(`No installation found for location ${locationId}`);
   return res.rows[0].access_token as string;
+}
+
+async function getAgencyToken() {
+  const res = await pool.query(
+    "SELECT company_id, access_token FROM agency_installations ORDER BY created_at DESC LIMIT 1"
+  );
+  return res.rows[0] as { company_id: string; access_token: string } | undefined;
+}
+
+// --- Locations API (agency-level only) ------------------------------------
+// Listing every sub-account under the agency requires a Company-scoped
+// token (obtained by installing this app at the agency level, separately
+// from installing it on individual sub-accounts for messaging). Per
+// HighLevel's public API v2 docs — unverified against a live call until an
+// agency-level install actually exists.
+
+export type SubAccount = {
+  id: string;
+  name: string;
+  connected: boolean;
+};
+
+export async function listSubAccounts(): Promise<{
+  agencyConnected: boolean;
+  subAccounts: SubAccount[];
+}> {
+  const agency = await getAgencyToken();
+  if (!agency) {
+    return { agencyConnected: false, subAccounts: [] };
+  }
+
+  const res = await fetch(
+    `${GHL_API_BASE}/locations/search?companyId=${encodeURIComponent(agency.company_id)}`,
+    {
+      headers: {
+        Authorization: `Bearer ${agency.access_token}`,
+        Version: "2021-07-28",
+      },
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error(`List sub-accounts failed: ${res.status} ${await res.text()}`);
+  }
+
+  const json = (await res.json()) as { locations?: { id: string; name: string }[] };
+  const connectedRows = await pool.query("SELECT location_id FROM installations");
+  const connectedIds = new Set(connectedRows.rows.map((r) => r.location_id));
+
+  const subAccounts = (json.locations ?? []).map((loc) => ({
+    id: loc.id,
+    name: loc.name,
+    connected: connectedIds.has(loc.id),
+  }));
+
+  return { agencyConnected: true, subAccounts };
 }
 
 // --- Conversations API ---------------------------------------------------
