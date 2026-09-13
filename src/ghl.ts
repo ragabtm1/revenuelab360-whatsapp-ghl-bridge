@@ -155,6 +155,35 @@ export async function disconnectLocation(locationId: string) {
 
 // --- Conversations API ---------------------------------------------------
 
+function toE164(phone: string) {
+  return phone.startsWith("+") ? phone : `+${phone}`;
+}
+
+// GHL's "Add Inbound Message" endpoint requires an existing contactId or
+// conversationId — it won't create a contact from a bare phone number. So we
+// upsert (find-or-create) the contact first, then reuse its id.
+async function upsertContact(locationId: string, token: string, phone: string): Promise<string> {
+  const res = await fetch(`${GHL_API_BASE}/contacts/upsert`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Version: "2021-07-28",
+    },
+    body: JSON.stringify({ locationId, phone: toE164(phone) }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Upsert contact failed: ${res.status} ${await res.text()}`);
+  }
+
+  const json = (await res.json()) as { contact?: { id: string } };
+  if (!json.contact?.id) {
+    throw new Error(`Upsert contact response missing contact.id: ${JSON.stringify(json)}`);
+  }
+  return json.contact.id;
+}
+
 export async function addInboundMessage(params: {
   locationId: string;
   conversationProviderId: string;
@@ -162,6 +191,7 @@ export async function addInboundMessage(params: {
   text: string;
 }) {
   const token = await getAccessToken(params.locationId);
+  const contactId = await upsertContact(params.locationId, token, params.contactPhone);
 
   const res = await fetch(`${GHL_API_BASE}/conversations/messages/inbound`, {
     method: "POST",
@@ -174,7 +204,8 @@ export async function addInboundMessage(params: {
       type: "WhatsApp",
       conversationProviderId: params.conversationProviderId,
       locationId: params.locationId,
-      phone: params.contactPhone,
+      contactId,
+      phone: toE164(params.contactPhone),
       message: params.text,
     }),
   });
