@@ -47,19 +47,22 @@ export async function exchangeCodeForTokens(code: string) {
     throw new Error(`GHL token exchange failed: ${res.status} ${await res.text()}`);
   }
 
-  const json = (await res.json()) as {
-    access_token: string;
-    refresh_token: string;
-    expires_in: number;
-    locationId: string;
-  };
+  const json = (await res.json()) as Record<string, any>;
+  console.log("GHL token exchange response:", JSON.stringify(json));
+
+  const locationId = json.locationId ?? json.location_id;
+  if (!locationId) {
+    throw new Error(
+      `GHL token response had no locationId (userType=${json.userType}, companyId=${json.companyId}). Full response logged above.`
+    );
+  }
 
   await pool.query(
     `INSERT INTO installations (location_id, access_token, refresh_token, expires_at)
      VALUES ($1, $2, $3, now() + ($4 || ' seconds')::interval)
      ON CONFLICT (location_id) DO UPDATE
        SET access_token = $2, refresh_token = $3, expires_at = now() + ($4 || ' seconds')::interval`,
-    [json.locationId, json.access_token, json.refresh_token, json.expires_in]
+    [locationId, json.access_token, json.refresh_token, json.expires_in]
   );
 
   return json;
