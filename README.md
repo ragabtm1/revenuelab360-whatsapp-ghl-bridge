@@ -3,6 +3,12 @@
 See `../PLAN.md` for the full architecture/decisions. This is the actual
 implementation.
 
+**Live (temporary Railway deployment):** https://whatsapp-app-production-dbb4.up.railway.app
+**Repo:** https://github.com/ragabtm1/revenuelab360-whatsapp-ghl-bridge (private)
+**Railway project:** `wa-ghl-bridge` — two services, `Postgres` and
+`whatsapp-app` (deploys automatically on push to `master` via the connected
+GitHub repo).
+
 ## What's built
 
 - **WhatsApp side (working):** Baileys-based pairing (QR code), inbound/
