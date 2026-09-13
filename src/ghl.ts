@@ -201,13 +201,7 @@ export async function addInboundMessage(params: {
       Version: "2021-04-15",
     },
     body: JSON.stringify({
-      // The custom Conversation Provider was registered with GHL under
-      // their "SMS" channel type (GHL's custom-provider schema has no
-      // separate "WhatsApp" type) — conversationProviderId is what makes it
-      // show as its own "WhatsApp" channel in the Conversations UI, but the
-      // `type` field here must match the provider's registered type or GHL
-      // rejects the call with CONVERSATIONS_MSG_CONVERSATION_PROVIDER_MISMATCH.
-      type: "SMS",
+      type: "WhatsApp",
       conversationProviderId: params.conversationProviderId,
       locationId: params.locationId,
       contactId,
