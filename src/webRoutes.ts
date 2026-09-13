@@ -13,6 +13,9 @@ import {
 } from "./auth.js";
 import { listSubAccounts } from "./ghl.js";
 import { getState, sendMessage } from "./whatsapp.js";
+import { getSetting, setSetting } from "./db.js";
+
+const ACTIVE_LOCATION_KEY = "active_location_id";
 
 export const webRouter = Router();
 
@@ -106,6 +109,25 @@ webRouter.get("/logout", (req, res) => {
 
 webRouter.get("/", requireAuth, async (req, res) => {
   const role = (req as any).session.role;
+
+  let connectedSubAccounts: { id: string; name: string }[] = [];
+  let linkError: string | null = null;
+  try {
+    const result = await listSubAccounts();
+    connectedSubAccounts = result.subAccounts.filter((a) => a.connected);
+  } catch (err: any) {
+    linkError = err.message;
+  }
+  const activeLocationId = await getSetting(ACTIVE_LOCATION_KEY);
+  const activeAccount = connectedSubAccounts.find((a) => a.id === activeLocationId);
+
+  const options = connectedSubAccounts
+    .map(
+      (a) =>
+        `<option value="${a.id}" ${a.id === activeLocationId ? "selected" : ""}>${a.name}</option>`
+    )
+    .join("");
+
   res.send(
     page({
       title: "Dashboard",
@@ -118,6 +140,27 @@ webRouter.get("/", requireAuth, async (req, res) => {
           <div>Status: <span id="status" class="status starting">starting</span></div>
           <img id="qr" class="qr" style="display:none" />
           <div id="connectedInfo" style="display:none">Connected as <b id="connectedNumber"></b></div>
+        </div>
+
+        <div class="card">
+          <div><b>Linked sub-account</b></div>
+          <div class="sub" style="margin-bottom:12px">Which sub-account this WhatsApp number's messages are tied to.</div>
+          ${linkError ? `<div class="error">Couldn't load sub-accounts: ${linkError}</div>` : ""}
+          <div style="margin-bottom:10px">
+            Currently linked to: ${activeAccount ? `<b>${activeAccount.name}</b>` : `<span style="color:#98a2b3">Not linked — messages will just echo back until you link one</span>`}
+          </div>
+          <form class="inline" method="POST" action="/api/link-account">
+            <select name="locationId" ${connectedSubAccounts.length === 0 ? "disabled" : ""}>
+              <option value="">Select a connected sub-account…</option>
+              ${options}
+            </select>
+            <button type="submit" ${connectedSubAccounts.length === 0 ? "disabled" : ""}>Link</button>
+          </form>
+          ${
+            connectedSubAccounts.length === 0
+              ? `<div class="sub" style="margin-top:8px">No sub-accounts are connected yet — go to <a class="link" href="/accounts">Sub-accounts</a> and connect one first.</div>`
+              : ""
+          }
         </div>
 
         <div class="card">
@@ -236,6 +279,16 @@ webRouter.post("/api/send", requireAuth, async (req, res) => {
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
+});
+
+webRouter.post("/api/link-account", requireAuth, async (req, res) => {
+  const { locationId } = req.body ?? {};
+  if (!locationId) {
+    res.status(400).send("locationId is required");
+    return;
+  }
+  await setSetting(ACTIVE_LOCATION_KEY, locationId);
+  res.redirect("/");
 });
 
 // --- Sub-accounts (connect / view installed accounts) ---

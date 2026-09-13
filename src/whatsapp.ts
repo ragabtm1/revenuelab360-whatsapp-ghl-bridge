@@ -2,8 +2,10 @@ import * as baileys from "@whiskeysockets/baileys";
 import QRCode from "qrcode";
 import { pino } from "pino";
 import { usePostgresAuthState } from "./authStore.js";
-import { pool } from "./db.js";
+import { getSetting, pool } from "./db.js";
 import { addInboundMessage } from "./ghl.js";
+
+const ACTIVE_LOCATION_KEY = "active_location_id";
 
 const { default: makeWASocket, DisconnectReason } = baileys;
 
@@ -38,9 +40,10 @@ async function persistMessage(direction: "in" | "out", from: string, text: strin
   state.messages.unshift({ direction, from, text, timestamp: Date.now() });
   state.messages = state.messages.slice(0, 100);
   try {
+    const locationId = await getSetting(ACTIVE_LOCATION_KEY);
     await pool.query(
       "INSERT INTO messages (location_id, direction, wa_number, text) VALUES ($1, $2, $3, $4)",
-      [process.env.GHL_LOCATION_ID ?? null, direction, from, text]
+      [locationId, direction, from, text]
     );
   } catch (err) {
     console.error("Failed to persist message to DB:", err);
@@ -56,17 +59,14 @@ export async function sendMessage(to: string, text: string) {
   await persistMessage("out", to, text);
 }
 
-function isGhlConfigured() {
-  return Boolean(
-    process.env.GHL_LOCATION_ID && process.env.GHL_CONVERSATION_PROVIDER_ID
-  );
-}
-
 async function forwardInboundToGhl(from: string, text: string) {
-  if (!isGhlConfigured()) {
-    // GHL Marketplace app not wired up yet — echo back so the standalone
-    // mockup still demonstrates two-way message flow.
-    const reply = `Echo from Revenue Lab 360 bridge mockup: "${text}"`;
+  const locationId = await getSetting(ACTIVE_LOCATION_KEY);
+  const conversationProviderId = process.env.GHL_CONVERSATION_PROVIDER_ID;
+
+  if (!locationId || !conversationProviderId) {
+    // No sub-account linked yet — echo back so the dashboard still
+    // demonstrates two-way message flow while unconfigured.
+    const reply = `Echo (no sub-account linked yet): "${text}"`;
     const jid = `${from}@s.whatsapp.net`;
     await sock!.sendMessage(jid, { text: reply });
     await persistMessage("out", from, reply);
@@ -75,8 +75,8 @@ async function forwardInboundToGhl(from: string, text: string) {
 
   try {
     await addInboundMessage({
-      locationId: process.env.GHL_LOCATION_ID!,
-      conversationProviderId: process.env.GHL_CONVERSATION_PROVIDER_ID!,
+      locationId,
+      conversationProviderId,
       contactPhone: from,
       text,
     });

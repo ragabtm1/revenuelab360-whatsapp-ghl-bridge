@@ -52,5 +52,25 @@ export async function initSchema() {
       expires_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ DEFAULT now()
     );
+
+    -- Simple key-value store for app-wide settings, e.g. which sub-account
+    -- the currently-paired WhatsApp number is linked to.
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT
+    );
   `);
+}
+
+export async function getSetting(key: string): Promise<string | null> {
+  const res = await pool.query("SELECT value FROM app_settings WHERE key = $1", [key]);
+  return res.rows[0]?.value ?? null;
+}
+
+export async function setSetting(key: string, value: string) {
+  await pool.query(
+    `INSERT INTO app_settings (key, value) VALUES ($1, $2)
+     ON CONFLICT (key) DO UPDATE SET value = $2`,
+    [key, value]
+  );
 }

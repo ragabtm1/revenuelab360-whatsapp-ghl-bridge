@@ -1,7 +1,9 @@
 import { pool } from "./db.js";
 
 const GHL_API_BASE = "https://services.leadconnectorhq.com";
-const GHL_OAUTH_BASE = "https://marketplace.gohighlevel.com/oauth/chooselocation";
+// White-labeled OAuth domain — marketplace.gohighlevel.com works identically
+// but exposes the underlying platform's brand in the browser during install.
+const GHL_OAUTH_BASE = "https://marketplace.leadconnectorhq.com/oauth/chooselocation";
 
 // --- OAuth -------------------------------------------------------------
 // NOTE: none of this can be exercised end-to-end until a real HighLevel
@@ -26,6 +28,7 @@ export function getInstallUrl() {
     redirect_uri: redirectUri ?? "",
     client_id: clientId ?? "",
     scope: scopes,
+    loginWindowOpenMode: "self",
   });
 
   return `${GHL_OAUTH_BASE}?${params.toString()}`;

@@ -8,10 +8,13 @@ export const router = Router();
 
 // TEMPORARY diagnostic route — remove once install flow is confirmed working.
 router.get("/debug/installations", async (_req, res) => {
-  const result = await pool.query(
+  const locations = await pool.query(
     "SELECT location_id, expires_at, created_at FROM installations ORDER BY created_at DESC"
   );
-  res.json(result.rows);
+  const agencies = await pool.query(
+    "SELECT company_id, expires_at, created_at FROM agency_installations ORDER BY created_at DESC"
+  );
+  res.json({ installations: locations.rows, agency_installations: agencies.rows });
 });
 
 // --- Install flow --------------------------------------------------------
