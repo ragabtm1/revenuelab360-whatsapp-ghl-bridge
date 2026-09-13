@@ -59,7 +59,7 @@ export async function sendMessage(to: string, text: string) {
   await persistMessage("out", to, text);
 }
 
-async function forwardInboundToGhl(from: string, text: string) {
+async function forwardInboundToGhl(from: string, text: string, contactName?: string) {
   const locationId = await getSetting(ACTIVE_LOCATION_KEY);
   const conversationProviderId = process.env.GHL_CONVERSATION_PROVIDER_ID;
 
@@ -78,6 +78,7 @@ async function forwardInboundToGhl(from: string, text: string) {
       locationId,
       conversationProviderId,
       contactPhone: from,
+      contactName,
       text,
     });
   } catch (err) {
@@ -130,10 +131,16 @@ export async function startWhatsApp() {
       const text =
         m.message?.conversation ?? m.message?.extendedTextMessage?.text ?? "";
       if (!text) continue;
-      const from = m.key.remoteJid?.split("@")[0] ?? "unknown";
+
+      // WhatsApp's privacy "LID" system can make remoteJid a linked ID
+      // rather than the real phone number (e.g. "266932351676460@lid")
+      // for some contacts. senderPn, when present, carries the real
+      // phone-number JID — prefer it whenever it's available.
+      const from = (m.key.senderPn || m.key.remoteJid)?.split("@")[0] ?? "unknown";
+      const contactName = m.pushName || undefined;
 
       await persistMessage("in", from, text);
-      await forwardInboundToGhl(from, text);
+      await forwardInboundToGhl(from, text, contactName);
     }
   });
 }

@@ -162,7 +162,12 @@ function toE164(phone: string) {
 // GHL's "Add Inbound Message" endpoint requires an existing contactId or
 // conversationId — it won't create a contact from a bare phone number. So we
 // upsert (find-or-create) the contact first, then reuse its id.
-async function upsertContact(locationId: string, token: string, phone: string): Promise<string> {
+async function upsertContact(
+  locationId: string,
+  token: string,
+  phone: string,
+  name?: string
+): Promise<string> {
   const res = await fetch(`${GHL_API_BASE}/contacts/upsert`, {
     method: "POST",
     headers: {
@@ -170,7 +175,11 @@ async function upsertContact(locationId: string, token: string, phone: string): 
       "Content-Type": "application/json",
       Version: "2021-07-28",
     },
-    body: JSON.stringify({ locationId, phone: toE164(phone) }),
+    body: JSON.stringify({
+      locationId,
+      phone: toE164(phone),
+      ...(name ? { name } : {}),
+    }),
   });
 
   if (!res.ok) {
@@ -188,10 +197,16 @@ export async function addInboundMessage(params: {
   locationId: string;
   conversationProviderId: string;
   contactPhone: string;
+  contactName?: string;
   text: string;
 }) {
   const token = await getAccessToken(params.locationId);
-  const contactId = await upsertContact(params.locationId, token, params.contactPhone);
+  const contactId = await upsertContact(
+    params.locationId,
+    token,
+    params.contactPhone,
+    params.contactName
+  );
 
   const res = await fetch(`${GHL_API_BASE}/conversations/messages/inbound`, {
     method: "POST",
