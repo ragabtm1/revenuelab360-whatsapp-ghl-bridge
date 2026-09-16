@@ -3,7 +3,8 @@ import QRCode from "qrcode";
 import { pino } from "pino";
 import { usePostgresAuthState } from "./authStore.js";
 import { getSetting, pool } from "./db.js";
-import { addInboundMessage } from "./ghl.js";
+import { addInboundMessage, fireInboundMessageTrigger } from "./ghl.js";
+import { buildInteractiveMessageContent, isInteractiveMessageString } from "./interactiveMessage.js";
 
 const ACTIVE_LOCATION_KEY = "active_location_id";
 
@@ -58,8 +59,46 @@ export async function sendMessage(to: string, text: string) {
   // A "+" in the JID's number part isn't a valid WhatsApp JID — Baileys can't
   // resolve devices for it and the send just hangs until it times out.
   const jid = to.includes("@") ? to : `${to.replace(/[^\d]/g, "")}@s.whatsapp.net`;
+
+  // A `#btn|...` / `#list|...` prefixed message (see interactiveMessage.ts)
+  // lets a workflow's plain-text message field carry an interactive
+  // WhatsApp button/list message — GHL's custom Workflow Action has no
+  // structured field for this otherwise.
+  if (isInteractiveMessageString(text)) {
+    const content = await buildInteractiveMessageContent(text, sock.waUploadToServer);
+    if (content) {
+      const waMessage = baileys.generateWAMessageFromContent(jid, content, { userJid: sock.user!.id });
+      await sock.relayMessage(jid, waMessage.message!, { messageId: waMessage.key.id! });
+      await persistMessage("out", to, text);
+      return;
+    }
+  }
+
   await sock.sendMessage(jid, { text });
   await persistMessage("out", to, text);
+}
+
+export async function sendMedia(
+  to: string,
+  mediaType: "image" | "video" | "document",
+  url: string,
+  caption?: string
+) {
+  if (!sock || state.status !== "open") {
+    throw new Error("WhatsApp not connected yet");
+  }
+  const jid = to.includes("@") ? to : `${to.replace(/[^\d]/g, "")}@s.whatsapp.net`;
+
+  if (mediaType === "image") {
+    await sock.sendMessage(jid, { image: { url }, caption });
+  } else if (mediaType === "video") {
+    await sock.sendMessage(jid, { video: { url }, caption });
+  } else {
+    const fileName = url.split("/").pop() || "file";
+    await sock.sendMessage(jid, { document: { url }, mimetype: "application/octet-stream", fileName, caption });
+  }
+
+  await persistMessage("out", to, caption ? `[${mediaType}] ${caption}` : `[${mediaType}]`);
 }
 
 async function forwardInboundToGhl(from: string, text: string, contactName?: string) {
@@ -86,7 +125,15 @@ async function forwardInboundToGhl(from: string, text: string, contactName?: str
     });
   } catch (err) {
     console.error("Failed to forward inbound message to GHL:", err);
+    return;
   }
+
+  await fireInboundMessageTrigger(locationId, {
+    phone: from,
+    message: text,
+    contactName,
+    timestamp: Date.now(),
+  });
 }
 
 export async function resetWhatsAppSession() {

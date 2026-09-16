@@ -1,4 +1,4 @@
-import { pool } from "./db.js";
+import { pool, getTriggerSubscriptions } from "./db.js";
 
 const GHL_API_BASE = "https://services.leadconnectorhq.com";
 // White-labeled OAuth domain — marketplace.gohighlevel.com works identically
@@ -233,6 +233,42 @@ export async function addInboundMessage(params: {
   }
 
   return res.json();
+}
+
+// --- Custom Workflow Triggers ---------------------------------------------
+// This key must exactly match the immutable trigger key configured for
+// "Inbound WhatsApp Message Received" in HighLevel's developer portal —
+// see PLAN.md §3.6 for the one-time setup step.
+export const INBOUND_MESSAGE_TRIGGER_KEY = "inbound_whatsapp_message_received";
+
+// Called once a real inbound WhatsApp message has already been forwarded to
+// GHL Conversations (addInboundMessage above) — fires the same event into
+// any customer workflow that's subscribed to the trigger, so workflows can
+// react to inbound WhatsApp messages the same way they'd react to any other
+// HighLevel trigger.
+export async function fireInboundMessageTrigger(
+  locationId: string,
+  payload: { phone: string; message: string; contactName?: string; timestamp: number }
+) {
+  const subscriptions = await getTriggerSubscriptions(locationId, INBOUND_MESSAGE_TRIGGER_KEY);
+  await Promise.all(
+    subscriptions.map(async (sub) => {
+      try {
+        const res = await fetch(sub.targetUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          console.error(
+            `Firing inbound-message trigger ${sub.id} failed: ${res.status} ${await res.text()}`
+          );
+        }
+      } catch (err) {
+        console.error(`Firing inbound-message trigger ${sub.id} failed:`, err);
+      }
+    })
+  );
 }
 
 export async function updateMessageStatus(params: {

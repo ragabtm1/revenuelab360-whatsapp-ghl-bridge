@@ -59,6 +59,20 @@ export async function initSchema() {
       key TEXT PRIMARY KEY,
       value TEXT
     );
+
+    -- One row per Custom Workflow Trigger instance a customer has added to a
+    -- workflow. HighLevel calls our subscription endpoint on create/update/
+    -- delete of a trigger instance (PLAN.md §3.3/§3.6) — this is where we
+    -- remember each instance's targetUrl so we know where to POST when the
+    -- real-world event later happens.
+    CREATE TABLE IF NOT EXISTS trigger_subscriptions (
+      id TEXT PRIMARY KEY,
+      location_id TEXT NOT NULL,
+      workflow_id TEXT,
+      trigger_key TEXT NOT NULL,
+      target_url TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT now()
+    );
   `);
 }
 
@@ -77,4 +91,35 @@ export async function setSetting(key: string, value: string) {
 
 export async function deleteSetting(key: string) {
   await pool.query("DELETE FROM app_settings WHERE key = $1", [key]);
+}
+
+export async function upsertTriggerSubscription(params: {
+  id: string;
+  locationId: string;
+  workflowId?: string;
+  triggerKey: string;
+  targetUrl: string;
+}) {
+  await pool.query(
+    `INSERT INTO trigger_subscriptions (id, location_id, workflow_id, trigger_key, target_url)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (id) DO UPDATE
+       SET location_id = $2, workflow_id = $3, trigger_key = $4, target_url = $5`,
+    [params.id, params.locationId, params.workflowId ?? null, params.triggerKey, params.targetUrl]
+  );
+}
+
+export async function deleteTriggerSubscription(id: string) {
+  await pool.query("DELETE FROM trigger_subscriptions WHERE id = $1", [id]);
+}
+
+export async function getTriggerSubscriptions(
+  locationId: string,
+  triggerKey: string
+): Promise<{ id: string; targetUrl: string }[]> {
+  const res = await pool.query(
+    "SELECT id, target_url FROM trigger_subscriptions WHERE location_id = $1 AND trigger_key = $2",
+    [locationId, triggerKey]
+  );
+  return res.rows.map((r) => ({ id: r.id, targetUrl: r.target_url }));
 }

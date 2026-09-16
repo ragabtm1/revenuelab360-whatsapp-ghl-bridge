@@ -20,6 +20,18 @@ GitHub repo).
   custom Workflow Action endpoint, Add Inbound Message + Update Message
   Status API calls.
 - **Dashboard:** simple status/QR/message-log page at `/`.
+- **Interactive button/list messages:** any outbound message whose text
+  starts with `#btn|` or `#list|` is decoded (`src/interactiveMessage.ts`)
+  into a real WhatsApp interactive button or list message instead of being
+  sent as literal text — see PLAN.md §3.4 for the format and where it came
+  from. Works through both the Delivery URL and the custom Workflow Action,
+  since both just call `sendMessage(phone, message)`.
+- **"Send WhatsApp Media" action** (`/ghl/actions/send-whatsapp-media`) and
+  **"Check WhatsApp Connection Status" action**
+  (`/ghl/actions/check-connection-status`) — see PLAN.md §3.6.
+- **"Inbound WhatsApp Message Received" Custom Workflow Trigger** — the
+  generic subscription endpoint (`/ghl/triggers/subscribe`) plus this one
+  trigger firing on every forwarded inbound message. See PLAN.md §3.6.
 
 **Why "unverified":** the GHL-side code is written correctly against
 HighLevel's public API v2 docs, but none of it can be truly tested until a
@@ -41,12 +53,26 @@ working," until that's done and a real end-to-end test has run.
    Provider", enable "Always show this Conversation Provider", set **Alias**
    to `WhatsApp`, Delivery URL = `https://<your-railway-domain>/ghl/delivery`.
    Copy the Conversation Provider ID into `GHL_CONVERSATION_PROVIDER_ID`.
-4. **Custom Workflow Action**: add a new action named "Send WhatsApp
-   Message" with fields `phone` and `message`, execution URL =
-   `https://<your-railway-domain>/ghl/actions/send-whatsapp`.
-5. **Webhook signature key**: copy the Ed25519 public key HighLevel
+4. **Custom Workflow Actions**: add three actions —
+   - "Send WhatsApp Message" — fields `phone`, `message`; execution URL
+     `https://<your-railway-domain>/ghl/actions/send-whatsapp`.
+   - "Send WhatsApp Media" — fields `phone`, `mediaUrl`,
+     `mediaType` (select: image/video/document), `caption` (optional);
+     execution URL `https://<your-railway-domain>/ghl/actions/send-whatsapp-media`.
+   - "Check WhatsApp Connection Status" — no input fields; execution URL
+     `https://<your-railway-domain>/ghl/actions/check-connection-status`;
+     define two branches with ids **exactly** `connected` and
+     `disconnected`.
+5. **Custom Workflow Trigger**: add a trigger named "Inbound WhatsApp
+   Message Received" with key **exactly**
+   `inbound_whatsapp_message_received` (must match
+   `INBOUND_MESSAGE_TRIGGER_KEY` in `src/ghl.ts`), subscription URL
+   `https://<your-railway-domain>/ghl/triggers/subscribe`. Sample payload
+   for the field-mapping UI: `{"phone": "+15551234567", "message": "Hi, is
+   this available?", "contactName": "Jane Doe", "timestamp": 1737000000000}`.
+6. **Webhook signature key**: copy the Ed25519 public key HighLevel
    documents for Delivery URL verification into `GHL_WEBHOOK_PUBLIC_KEY`.
-6. **Install the app** on Revenue Lab 360's location: visit
+7. **Install the app** on Revenue Lab 360's location: visit
    `https://<your-railway-domain>/oauth/install`, approve, note the
    `locationId` GHL redirects back with — put it in `GHL_LOCATION_ID`.
 
@@ -94,8 +120,15 @@ and it's worth the one-time migration effort.
   360 scope.
 - Rate-limited outbound send queue (anti-ban pacing) — sends go straight to
   Baileys right now.
-- Attachments/media both directions.
-- The optional "number disconnected/banned" Custom Trigger.
+- Inbound media (attachments arriving *from* a contact aren't forwarded to
+  GHL yet — only inbound text). Outbound media is built (§3.6).
+- The "number disconnected/banned" and "message delivery/read status
+  changed" Custom Triggers — only "Inbound WhatsApp Message Received" was
+  confirmed as wanted; the subscription plumbing is generic so either is a
+  small follow-up, not a new system.
+- A visual builder UI for composing `#btn|`/`#list|` strings (PLAN.md §3.4)
+  — for now, compose them by hand or with messagesync.ai's public builder
+  and paste the result into the workflow action's message field.
 - Delivery/read receipt wiring (the `reportMessageStatus` function in
   `src/routes.ts` exists but isn't called anywhere yet — needs hooking into
   Baileys' `messages.update` event).
