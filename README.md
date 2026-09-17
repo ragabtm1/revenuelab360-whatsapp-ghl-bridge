@@ -33,48 +33,34 @@ GitHub repo).
   generic subscription endpoint (`/ghl/triggers/subscribe`) plus this one
   trigger firing on every forwarded inbound message. See PLAN.md §3.6.
 
-**Why "unverified":** the GHL-side code is written correctly against
-HighLevel's public API v2 docs, but none of it can be truly tested until a
-real HighLevel Marketplace app exists (Client ID/Secret, registered
-Conversation Provider, registered custom Workflow Action) — that setup has
-to happen in HighLevel's own developer portal, by a human with access to
-it. Treat the GHL integration as "ready to wire up," not "confirmed
-working," until that's done and a real end-to-end test has run.
+**Why "unverified":** the code is written correctly against HighLevel's
+public API v2 docs, but a real end-to-end test (an actual message sent
+through an actual Revenue Lab 360 workflow) hasn't run yet.
 
-## One-time setup you need to do (can't be automated)
+## Marketplace app status (see PLAN.md §3.7 for full detail)
 
-1. **Create a HighLevel Marketplace app**: go to
-   `https://marketplace.gohighlevel.com/manage-apps`, create a new **Private**
-   app (instant approval, no public review).
-2. **OAuth**: set the redirect URI to `https://<your-railway-domain>/oauth/callback`,
-   copy the Client ID/Secret into your `.env` (see `.env.example`).
-3. **Conversation Provider**: in the app's settings, add a Conversation
-   Provider — Type `SMS`, **check** "Is this a Custom Conversation
-   Provider", enable "Always show this Conversation Provider", set **Alias**
-   to `WhatsApp`, Delivery URL = `https://<your-railway-domain>/ghl/delivery`.
-   Copy the Conversation Provider ID into `GHL_CONVERSATION_PROVIDER_ID`.
-4. **Custom Workflow Actions**: add three actions —
-   - "Send WhatsApp Message" — fields `phone`, `message`; execution URL
-     `https://<your-railway-domain>/ghl/actions/send-whatsapp`.
-   - "Send WhatsApp Media" — fields `phone`, `mediaUrl`,
-     `mediaType` (select: image/video/document), `caption` (optional);
-     execution URL `https://<your-railway-domain>/ghl/actions/send-whatsapp-media`.
-   - "Check WhatsApp Connection Status" — no input fields; execution URL
-     `https://<your-railway-domain>/ghl/actions/check-connection-status`;
-     define two branches with ids **exactly** `connected` and
-     `disconnected`.
-5. **Custom Workflow Trigger**: add a trigger named "Inbound WhatsApp
-   Message Received" with key **exactly**
-   `inbound_whatsapp_message_received` (must match
-   `INBOUND_MESSAGE_TRIGGER_KEY` in `src/ghl.ts`), subscription URL
-   `https://<your-railway-domain>/ghl/triggers/subscribe`. Sample payload
-   for the field-mapping UI: `{"phone": "+15551234567", "message": "Hi, is
-   this available?", "contactName": "Jane Doe", "timestamp": 1737000000000}`.
-6. **Webhook signature key**: copy the Ed25519 public key HighLevel
-   documents for Delivery URL verification into `GHL_WEBHOOK_PUBLIC_KEY`.
-7. **Install the app** on Revenue Lab 360's location: visit
-   `https://<your-railway-domain>/oauth/install`, approve, note the
-   `locationId` GHL redirects back with — put it in `GHL_LOCATION_ID`.
+The app (`Revenue Lab 360 for WhatsApp`, private, live, ID
+`6aa6c128d324f5b5eb38f9f9`) already exists in
+`https://marketplace.gohighlevel.com/my-apps` — this is not a from-scratch
+setup anymore:
+
+- **Done and live:** OAuth basic info, "WhatsApp" Conversation Provider,
+  "Send WhatsApp Message" action (Approved), "Send WhatsApp Media" action
+  (Approved), "Inbound WhatsApp Message Received" trigger (Published,
+  subscription URL already set).
+- **Configured but stuck in Draft:** "Check WhatsApp Connection Status" —
+  fields/branches/execution URL are all filled in correctly, but
+  HighLevel's own Marketplace portal throws a JS error
+  (`ReferenceError: Cannot access 'a1e' before initialization`) whenever
+  "Submit for review" is clicked on any action with branches enabled. This
+  is a bug in their frontend, not ours — retry later, or file a HighLevel
+  support ticket if it still reproduces.
+- **Still needed from a human with account access:** installing the app on
+  Revenue Lab 360's actual location (`/oauth/install` → note the
+  `locationId` → `GHL_LOCATION_ID`), and setting `GHL_CLIENT_ID`,
+  `GHL_CLIENT_SECRET`, `GHL_REDIRECT_URI`, `GHL_WEBHOOK_PUBLIC_KEY`,
+  `GHL_CONVERSATION_PROVIDER_ID` as Railway env vars if not already set —
+  check the Railway dashboard before assuming these are missing.
 
 ## Local development
 

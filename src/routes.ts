@@ -138,10 +138,17 @@ router.post("/ghl/actions/send-whatsapp-media", async (req, res) => {
 
 // --- Custom Workflow Action: "Check WhatsApp Connection Status" ------------
 // No input fields — lets a workflow branch on whether the paired WhatsApp
-// number is currently connected before attempting to send anything. The two
-// branch ids below ("connected" / "disconnected") must match whatever branch
-// definitions get configured for this action in the HighLevel developer
-// portal (PLAN.md §3.3).
+// number is currently connected before attempting to send anything.
+//
+// Per HighLevel's own "Expected Response" documentation on this action's
+// Configuration tab: "the contact will be moved to provided branch using
+// `branchId` property from API response". The two predefined branches were
+// created in the developer portal named exactly "Connected" and
+// "Disconnected" (PLAN.md §3.6) — the portal never surfaces a separate
+// internal id for a branch the way it does for actions/triggers (which both
+// have an explicit "Key" field), so the branch name itself is what's sent
+// back as `branchId`. Update these two literals if a live test ever shows
+// otherwise.
 
 router.post("/ghl/actions/check-connection-status", async (_req, res) => {
   try {
@@ -150,7 +157,7 @@ router.post("/ghl/actions/check-connection-status", async (_req, res) => {
     res.json({
       success: true,
       data: { connected, status, connectedNumber },
-      branches: [{ id: connected ? "connected" : "disconnected", name: connected ? "Connected" : "Disconnected" }],
+      branchId: connected ? "Connected" : "Disconnected",
     });
   } catch (err: any) {
     console.error("Check Connection Status action failed:", err);
