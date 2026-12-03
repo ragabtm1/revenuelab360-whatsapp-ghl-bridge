@@ -8,7 +8,7 @@ import { buildInteractiveMessageContent, isInteractiveMessageString } from "./in
 
 const ACTIVE_LOCATION_KEY = "active_location_id";
 
-const { default: makeWASocket, DisconnectReason } = baileys;
+const { default: makeWASocket, DisconnectReason, fetchLatestBaileysVersion } = baileys;
 
 export type BridgeMessage = {
   direction: "in" | "out";
@@ -153,7 +153,12 @@ export async function resetWhatsAppSession() {
 export async function startWhatsApp() {
   const { state: authState, saveCreds } = await usePostgresAuthState("default");
 
+  // Baileys' bundled WhatsApp Web version goes stale and WhatsApp then rejects
+  // the connection with a 405 (no QR is ever issued), so ask for the current one.
+  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+
   sock = makeWASocket({
+    version,
     auth: authState,
     logger: pino({ level: "silent" }),
   });
@@ -182,8 +187,10 @@ export async function startWhatsApp() {
       state.status = "closed";
       const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+      console.log(`WhatsApp connection closed (status ${statusCode}); reconnect=${shouldReconnect}`);
       if (shouldReconnect) {
-        startWhatsApp();
+        // Brief delay so a persistent failure can't spin in a hot loop.
+        setTimeout(() => startWhatsApp(), 3000);
       }
     }
   });

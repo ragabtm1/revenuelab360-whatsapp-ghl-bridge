@@ -1,7 +1,7 @@
 # WhatsApp ⇄ GHL Bridge — Revenue Lab 360
 
-See `../PLAN.md` for the full architecture/decisions. This is the actual
-implementation.
+WhatsApp (Baileys) bridge for HighLevel (GHL). This README is the project's
+status and plan; see "Next time" below for what is deferred.
 
 **Live:** https://wa.revenuelab360.com (self-hosted on a VPS; previously a
 temporary Railway deployment)
@@ -35,17 +35,23 @@ temporary Railway deployment)
 public API v2 docs, but a real end-to-end test (an actual message sent
 through an actual Revenue Lab 360 workflow) hasn't run yet.
 
-## Marketplace app status (see PLAN.md §3.7 for full detail)
+## Marketplace app status
 
 The app (`Revenue Lab 360 for WhatsApp`, private, live, ID
-`6aa6c128d324f5b5eb38f9f9`) already exists in
-`https://marketplace.gohighlevel.com/my-apps` — this is not a from-scratch
-setup anymore:
+`6aa6c128d324f5b5eb38f9f9`, currently **v1.1.0**) lives in the GHL
+Marketplace developer portal:
 
-- **Done and live:** OAuth basic info, "WhatsApp" Conversation Provider,
-  "Send WhatsApp Message" action (Approved), "Send WhatsApp Media" action
-  (Approved), "Inbound WhatsApp Message Received" trigger (Published,
-  subscription URL already set).
+- **Moved to the VPS (`wa.revenuelab360.com`):** OAuth redirect URL,
+  conversation provider Delivery URL, "Send WhatsApp Message" action
+  (v1.1) and the "Inbound WhatsApp Message Received" trigger (v1.1).
+- **Still pointing at the old Railway domain (dead — see "Next time"):**
+  "Send WhatsApp Media" action (v1.0) and "Check WhatsApp Connection
+  Status" action (v1.0, Draft). Both fail inside workflows until updated.
+- **Installs:** HighLevel only issues Location-level tokens for this app
+  (`userType: Location`, even when installed from the agency), so the
+  Sub-accounts page lists installed locations from the database instead of
+  the agency API. Tokens last ~24h and are refreshed automatically
+  (`src/ghl.ts`).
 - **Configured but stuck in Draft:** "Check WhatsApp Connection Status" —
   fields/branches/execution URL are all filled in correctly, but
   HighLevel's own Marketplace portal throws a JS error
@@ -53,12 +59,29 @@ setup anymore:
   "Submit for review" is clicked on any action with branches enabled. This
   is a bug in their frontend, not ours — retry later, or file a HighLevel
   support ticket if it still reproduces.
-- **Still needed from a human with account access:** installing the app on
-  Revenue Lab 360's actual location (`/oauth/install` → note the
-  `locationId` → `GHL_LOCATION_ID`), and setting `GHL_CLIENT_ID`,
-  `GHL_CLIENT_SECRET`, `GHL_REDIRECT_URI`, `GHL_WEBHOOK_PUBLIC_KEY`,
-  `GHL_CONVERSATION_PROVIDER_ID` in the VPS environment if not already set —
-  check the server's env/config before assuming these are missing.
+- **Environment (VPS `/opt/wabridge/.env`):** `GHL_CLIENT_ID`,
+  `GHL_CLIENT_SECRET`, `GHL_REDIRECT_URI`, `GHL_CONVERSATION_PROVIDER_ID`,
+  `DATABASE_URL`, `SESSION_SECRET`, `PORT`. `GHL_WEBHOOK_PUBLIC_KEY` and
+  `GHL_LOCATION_ID` are not used by the code (the webhook key is hardcoded
+  in `src/verifySignature.ts`; location ids come from the `installations`
+  table).
+
+## Next time
+
+Deferred on purpose — do these when picking the project back up:
+
+1. **Move the remaining actions to the VPS.** In the Marketplace portal
+   (app → Modules → Workflows → Actions → View details → New version), set
+   the execution URL and submit, as was done for "Send WhatsApp Message":
+   - "Send WhatsApp Media" → `https://wa.revenuelab360.com/ghl/actions/send-whatsapp-media`
+   - "Check WhatsApp Connection Status" →
+     `https://wa.revenuelab360.com/ghl/actions/check-connection-status`
+     (still blocked by HighLevel's "Submit for review" JS bug on actions
+     with branches; retry or file a support ticket).
+2. **End-to-end test** of a real workflow send and an inbound message once
+   WhatsApp is paired (QR on the dashboard) and the location is installed.
+3. Server hygiene: rotate the VPS root password, remove any extra SSH keys
+   from `/root/.ssh/authorized_keys`.
 
 ## Local development
 
@@ -99,11 +122,11 @@ Every URL registered in the GHL Marketplace app (OAuth redirect, Delivery
 URL, action execution URLs, trigger subscription URL) must point at
 `https://wa.revenuelab360.com`, not the old Railway domain.
 
-## What's NOT built yet (see PLAN.md for the full list)
+## What's NOT built yet
 
-- Dashboard auth (team login) / multi-tenant support — this build assumes
-  one WhatsApp number for one location, matching the current Revenue Lab
-  360 scope.
+- Multi-tenant support — this build assumes one WhatsApp number for one
+  location, matching the current Revenue Lab 360 scope. (Dashboard login
+  and team management exist.)
 - Rate-limited outbound send queue (anti-ban pacing) — sends go straight to
   Baileys right now.
 - Inbound media (attachments arriving *from* a contact aren't forwarded to
@@ -112,8 +135,7 @@ URL, action execution URLs, trigger subscription URL) must point at
   changed" Custom Triggers — only "Inbound WhatsApp Message Received" was
   confirmed as wanted; the subscription plumbing is generic so either is a
   small follow-up, not a new system.
-- A visual builder UI for composing `#btn|`/`#list|` strings (PLAN.md §3.4)
-  — for now, compose them by hand or with messagesync.ai's public builder
+- A visual builder UI for composing `#btn|`/`#list|` strings — for now, compose them by hand or with messagesync.ai's public builder
   and paste the result into the workflow action's message field.
 - Delivery/read receipt wiring (the `reportMessageStatus` function in
   `src/routes.ts` exists but isn't called anywhere yet — needs hooking into
