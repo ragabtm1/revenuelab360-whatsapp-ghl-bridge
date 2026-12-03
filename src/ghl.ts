@@ -84,13 +84,49 @@ export async function exchangeCodeForTokens(code: string) {
   return json;
 }
 
+// Location tokens last ~24h, so refresh shortly before they expire.
+const REFRESH_MARGIN_MS = 5 * 60 * 1000;
+
+async function refreshLocationToken(locationId: string, refreshToken: string) {
+  const res = await fetch(`${GHL_API_BASE}/oauth/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: process.env.GHL_CLIENT_ID ?? "",
+      client_secret: process.env.GHL_CLIENT_SECRET ?? "",
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      user_type: "Location",
+      redirect_uri: process.env.GHL_REDIRECT_URI ?? "",
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`GHL token refresh failed for ${locationId}: ${res.status} ${await res.text()}`);
+  }
+
+  const json = (await res.json()) as Record<string, any>;
+  await pool.query(
+    `UPDATE installations
+       SET access_token = $2, refresh_token = $3, expires_at = now() + ($4 || ' seconds')::interval
+     WHERE location_id = $1`,
+    [locationId, json.access_token, json.refresh_token, json.expires_in]
+  );
+  return json.access_token as string;
+}
+
 async function getAccessToken(locationId: string) {
   const res = await pool.query(
-    "SELECT access_token FROM installations WHERE location_id = $1",
+    "SELECT access_token, refresh_token, expires_at FROM installations WHERE location_id = $1",
     [locationId]
   );
   if (res.rowCount === 0) throw new Error(`No installation found for location ${locationId}`);
-  return res.rows[0].access_token as string;
+
+  const row = res.rows[0];
+  if (new Date(row.expires_at).getTime() - Date.now() < REFRESH_MARGIN_MS) {
+    return refreshLocationToken(locationId, row.refresh_token);
+  }
+  return row.access_token as string;
 }
 
 async function getAgencyToken() {
@@ -119,7 +155,27 @@ export async function listSubAccounts(): Promise<{
 }> {
   const agency = await getAgencyToken();
   if (!agency) {
-    return { agencyConnected: false, subAccounts: [] };
+    // HighLevel only issues Location tokens for this app, so there is no agency
+    // token to list from — show the locations that are actually installed.
+    const installed = await pool.query("SELECT location_id FROM installations ORDER BY created_at");
+    const subAccounts: SubAccount[] = [];
+    for (const row of installed.rows) {
+      let name = row.location_id as string;
+      try {
+        const token = await getAccessToken(row.location_id);
+        const locRes = await fetch(`${GHL_API_BASE}/locations/${encodeURIComponent(row.location_id)}`, {
+          headers: { Authorization: `Bearer ${token}`, Version: "2021-07-28" },
+        });
+        if (locRes.ok) {
+          const loc = (await locRes.json()) as { location?: { name?: string }; name?: string };
+          name = loc.location?.name ?? loc.name ?? name;
+        }
+      } catch {
+        // Name is cosmetic — fall back to the id.
+      }
+      subAccounts.push({ id: row.location_id, name, connected: true });
+    }
+    return { agencyConnected: false, subAccounts };
   }
 
   const res = await fetch(

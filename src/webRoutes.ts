@@ -365,7 +365,7 @@ webRouter.get("/accounts", requireAuth, async (req, res) => {
         <div class="sub">Every sub-account on the agency, and whether this integration is connected to it.</div>
 
         ${
-          !agencyConnected
+          !agencyConnected && subAccounts.length === 0
             ? `<div class="alert">
                  To list every sub-account on the agency, this app needs to be connected at the agency level once
                  (in addition to connecting individual sub-accounts for messaging).
