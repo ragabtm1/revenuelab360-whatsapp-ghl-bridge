@@ -20,6 +20,7 @@ export type BridgeMessage = {
 export type BridgeState = {
   status: "starting" | "qr" | "connecting" | "open" | "closed";
   qrDataUrl: string | null;
+  pairingCode: string | null;
   messages: BridgeMessage[];
   connectedNumber: string | null;
 };
@@ -27,6 +28,7 @@ export type BridgeState = {
 const state: BridgeState = {
   status: "starting",
   qrDataUrl: null,
+  pairingCode: null,
   messages: [],
   connectedNumber: null,
 };
@@ -136,6 +138,24 @@ async function forwardInboundToGhl(from: string, text: string, contactName?: str
   });
 }
 
+// Alternative to scanning the QR: WhatsApp shows an 8-character code that is
+// typed into Linked devices > Link with phone number instead.
+export async function requestPairingCode(phone: string) {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length < 8 || digits.length > 15) {
+    throw new Error("Enter the full number with country code, digits only (e.g. 201012345678)");
+  }
+  if (!sock || state.status !== "qr") {
+    throw new Error("WhatsApp isn't ready yet — wait until the status shows 'qr', then try again");
+  }
+  if (sock.authState.creds.registered) {
+    throw new Error("Already paired — use Reset connection first");
+  }
+  const code = await sock.requestPairingCode(digits);
+  state.pairingCode = `${code.slice(0, 4)}-${code.slice(4)}`;
+  return state.pairingCode;
+}
+
 export async function resetWhatsAppSession() {
   try {
     await sock?.logout();
@@ -146,6 +166,7 @@ export async function resetWhatsAppSession() {
   await pool.query("DELETE FROM auth_state WHERE session_id = $1", ["default"]);
   state.status = "starting";
   state.qrDataUrl = null;
+  state.pairingCode = null;
   state.connectedNumber = null;
   await startWhatsApp();
 }
@@ -180,11 +201,13 @@ export async function startWhatsApp() {
     if (connection === "open") {
       state.status = "open";
       state.qrDataUrl = null;
+      state.pairingCode = null;
       state.connectedNumber = sock?.user?.id?.split(":")[0] ?? null;
     }
 
     if (connection === "close") {
       state.status = "closed";
+      state.pairingCode = null;
       const statusCode = (lastDisconnect?.error as any)?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
       console.log(`WhatsApp connection closed (status ${statusCode}); reconnect=${shouldReconnect}`);

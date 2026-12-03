@@ -12,7 +12,7 @@ import {
   verifyPassword,
 } from "./auth.js";
 import { disconnectLocation, listSubAccounts } from "./ghl.js";
-import { getState, resetWhatsAppSession, sendMessage } from "./whatsapp.js";
+import { getState, requestPairingCode, resetWhatsAppSession, sendMessage } from "./whatsapp.js";
 import { deleteSetting, getSetting, setSetting } from "./db.js";
 
 const ACTIVE_LOCATION_KEY = "active_location_id";
@@ -139,6 +139,19 @@ webRouter.get("/", requireAuth, async (req, res) => {
         <div class="card">
           <div>Status: <span id="status" class="status starting">starting</span></div>
           <img id="qr" class="qr" style="display:none" />
+          <div id="pairBox" style="display:none;margin-top:14px">
+            <div class="sub" style="margin-bottom:8px">
+              Can't scan the QR? Link with a phone number instead: enter the number of the WhatsApp you want to link
+              (country code first, digits only), press the button, then on that phone open WhatsApp &rarr; Linked devices
+              &rarr; Link a device &rarr; "Link with phone number instead" and type the code.
+            </div>
+            <form class="inline" id="pairForm">
+              <input id="pairPhone" placeholder="e.g. 201012345678" />
+              <button type="submit" id="pairBtn">Get pairing code</button>
+            </form>
+            <div id="pairFeedback" style="margin-top:8px;font-size:13px"></div>
+            <div id="pairCode" style="font-size:30px;font-weight:700;letter-spacing:4px;margin-top:10px"></div>
+          </div>
           <div id="connectedInfo" style="display:none">Connected as <b id="connectedNumber"></b></div>
           ${
             role === "admin"
@@ -208,6 +221,9 @@ webRouter.get("/", requireAuth, async (req, res) => {
             qrEl.style.display = 'none';
           }
 
+          document.getElementById('pairBox').style.display = s.status === 'qr' ? 'block' : 'none';
+          document.getElementById('pairCode').textContent = s.pairingCode || '';
+
           const connectedInfo = document.getElementById('connectedInfo');
           if (s.connectedNumber) {
             connectedInfo.style.display = 'block';
@@ -268,6 +284,39 @@ webRouter.get("/", requireAuth, async (req, res) => {
           }
         });
 
+        document.getElementById('pairForm').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const phone = document.getElementById('pairPhone').value.trim();
+          const feedback = document.getElementById('pairFeedback');
+          const btn = document.getElementById('pairBtn');
+          feedback.style.color = '#991b1b';
+          feedback.textContent = '';
+          if (!phone) {
+            feedback.textContent = 'Enter the WhatsApp number first.';
+            return;
+          }
+          btn.disabled = true;
+          try {
+            const r = await fetch('/api/pairing-code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ phone }),
+            });
+            const data = await r.json().catch(() => ({}));
+            if (r.ok) {
+              feedback.style.color = '#166534';
+              feedback.textContent = 'Type this code in WhatsApp on that phone:';
+              document.getElementById('pairCode').textContent = data.code;
+            } else {
+              feedback.textContent = data.error || ('HTTP ' + r.status);
+            }
+          } catch (err) {
+            feedback.textContent = err.message;
+          } finally {
+            btn.disabled = false;
+          }
+        });
+
         setInterval(refresh, 1500);
         refresh();
         </script>
@@ -278,6 +327,19 @@ webRouter.get("/", requireAuth, async (req, res) => {
 
 webRouter.get("/api/status", requireAuth, (_req, res) => {
   res.json(getState());
+});
+
+webRouter.post("/api/pairing-code", requireAuth, async (req, res) => {
+  const { phone } = req.body ?? {};
+  if (!phone) {
+    res.status(400).json({ error: "phone is required" });
+    return;
+  }
+  try {
+    res.json({ code: await requestPairingCode(String(phone)) });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 webRouter.post("/api/reset-whatsapp", requireAuth, requireAdmin, async (_req, res) => {
