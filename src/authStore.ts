@@ -5,7 +5,7 @@ const { initAuthCreds, BufferJSON, proto } = baileys as any;
 
 // Postgres-backed equivalent of Baileys' useMultiFileAuthState, so the
 // paired-session credentials survive container restarts/redeploys on
-// Railway's ephemeral filesystem instead of living only in ./auth on disk.
+// ephemeral filesystems instead of living only in ./auth on disk.
 export async function usePostgresAuthState(sessionId: string) {
   const readData = async (key: string) => {
     const res = await pool.query(

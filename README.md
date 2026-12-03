@@ -3,17 +3,15 @@
 See `../PLAN.md` for the full architecture/decisions. This is the actual
 implementation.
 
-**Live (temporary Railway deployment):** https://whatsapp-app-production-dbb4.up.railway.app
+**Live:** https://wa.revenuelab360.com (self-hosted on a VPS; previously a
+temporary Railway deployment)
 **Repo:** https://github.com/ragabtm1/revenuelab360-whatsapp-ghl-bridge (private)
-**Railway project:** `wa-ghl-bridge` — two services, `Postgres` and
-`whatsapp-app` (deploys automatically on push to `master` via the connected
-GitHub repo).
 
 ## What's built
 
 - **WhatsApp side (working):** Baileys-based pairing (QR code), inbound/
   outbound messaging, session credentials persisted to Postgres (survives
-  restarts/redeploys — important on Railway's ephemeral filesystem).
+  restarts/redeploys — so a redeploy never loses the pairing).
 - **GHL side (code complete, unverified against a live app):** OAuth
   install flow, Conversation Provider "Delivery URL" handler (manual replies
   typed in GHL's Conversations UI), the required "Send WhatsApp Message"
@@ -59,8 +57,8 @@ setup anymore:
   Revenue Lab 360's actual location (`/oauth/install` → note the
   `locationId` → `GHL_LOCATION_ID`), and setting `GHL_CLIENT_ID`,
   `GHL_CLIENT_SECRET`, `GHL_REDIRECT_URI`, `GHL_WEBHOOK_PUBLIC_KEY`,
-  `GHL_CONVERSATION_PROVIDER_ID` as Railway env vars if not already set —
-  check the Railway dashboard before assuming these are missing.
+  `GHL_CONVERSATION_PROVIDER_ID` in the VPS environment if not already set —
+  check the server's env/config before assuming these are missing.
 
 ## Local development
 
@@ -80,24 +78,26 @@ Open `http://localhost:3000`, scan the QR with WhatsApp (Linked Devices).
 Without the GHL env vars set, inbound messages just echo back — that's the
 fallback for testing WhatsApp pairing standalone.
 
-## Deploying to Railway
+## Deploying (VPS)
+
+Production runs at `https://wa.revenuelab360.com` on a VPS with Postgres.
+Required environment: `DATABASE_URL`, `PORT`, `GHL_CLIENT_ID`,
+`GHL_CLIENT_SECRET`, `GHL_REDIRECT_URI`
+(`https://wa.revenuelab360.com/oauth/callback`), `GHL_WEBHOOK_PUBLIC_KEY`,
+`GHL_LOCATION_ID`, `GHL_CONVERSATION_PROVIDER_ID`.
 
 ```bash
-railway login
-railway init
-railway add          # provision Postgres, sets DATABASE_URL automatically
-railway up
-railway domain       # get your public URL, use it for OAuth_REDIRECT_URI etc.
+npm install
+npm start
 ```
 
-Then set the remaining env vars (`GHL_CLIENT_ID`, `GHL_CLIENT_SECRET`,
-`GHL_REDIRECT_URI`, `GHL_WEBHOOK_PUBLIC_KEY`) via `railway variables set` or
-the Railway dashboard, matching whatever you configured in step 1-5 above.
+Run it under a process manager (pm2/systemd) behind a reverse proxy
+(nginx/Caddy) that terminates TLS for `wa.revenuelab360.com` and forwards to
+`PORT`.
 
-**Note (per PLAN.md §6.2):** Railway is being used **temporarily** — the
-plan's cost analysis recommends migrating to a Hostinger VPS (~$8.99/mo vs.
-Railway's realistic ~$25-35/mo for this workload) once the setup is stable
-and it's worth the one-time migration effort.
+Every URL registered in the GHL Marketplace app (OAuth redirect, Delivery
+URL, action execution URLs, trigger subscription URL) must point at
+`https://wa.revenuelab360.com`, not the old Railway domain.
 
 ## What's NOT built yet (see PLAN.md for the full list)
 
